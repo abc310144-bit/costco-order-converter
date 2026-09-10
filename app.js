@@ -157,29 +157,168 @@
     return digits;
   }
 
-  function csvEscape(value) {
-    var text = value == null ? "" : String(value);
-    if (/[",\r\n]/.test(text)) {
-      return '"' + text.replace(/"/g, '""') + '"';
+  var NUMBER_HEADERS = {
+    "訂單總金額": true,
+    "數量*": true,
+    "單品總金額": true
+  };
+
+  var CRC_TABLE = (function () {
+    var table = new Uint32Array(256);
+    for (var i = 0; i < 256; i++) {
+      var c = i;
+      for (var k = 0; k < 8; k++) {
+        c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      table[i] = c >>> 0;
+    }
+    return table;
+  })();
+
+  function crc32(bytes) {
+    var c = 0xFFFFFFFF;
+    for (var i = 0; i < bytes.length; i++) {
+      c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+    }
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  function xmlEscape(value) {
+    return String(value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function colLetter(index) {
+    var n = index + 1;
+    var text = "";
+    while (n > 0) {
+      var m = (n - 1) % 26;
+      text = String.fromCharCode(65 + m) + text;
+      n = Math.floor((n - 1) / 26);
     }
     return text;
   }
 
-  function csvPhoneCell(value) {
-    var phone = padPhone(value);
-    if (!phone) return "";
-    return "\"'" + phone + "\"";
+  function xlsxCellXml(ref, header, value) {
+    var text = value == null ? "" : String(value);
+    if (text === "") return '<c r="' + ref + '"/>';
+    if (NUMBER_HEADERS[header] && /^-?\d+(\.\d+)?$/.test(text)) {
+      return '<c r="' + ref + '" t="n"><v>' + text + "</v></c>";
+    }
+    return '<c r="' + ref + '" t="inlineStr"><is><t xml:space="preserve">' + xmlEscape(text) + "</t></is></c>";
   }
 
-  function toCsv(headers, rows) {
-    var lines = [headers.map(csvEscape).join(",")];
-    rows.forEach(function (row) {
-      lines.push(headers.map(function (key) {
-        if (key === "電話*") return csvPhoneCell(row[key]);
-        return csvEscape(row[key] || "");
-      }).join(","));
+  function buildSheetXml(headers, rows) {
+    var xml = [];
+    xml.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
+    xml.push('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>');
+    var allRows = [headers].concat(rows.map(function (row) {
+      return headers.map(function (key) { return row[key] || ""; });
+    }));
+    allRows.forEach(function (line, rowIndex) {
+      var r = rowIndex + 1;
+      var cells = line.map(function (value, colIndex) {
+        var header = headers[colIndex];
+        return xlsxCellXml(colLetter(colIndex) + r, header, value);
+      });
+      xml.push('<row r="' + r + '">' + cells.join("") + "</row>");
     });
-    return "\uFEFF" + lines.join("\r\n");
+    xml.push("</sheetData></worksheet>");
+    return xml.join("");
+  }
+
+  function createZipStore(files) {
+    var encoder = new TextEncoder();
+    var now = new Date();
+    var dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+    var dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    var locals = [];
+    var centrals = [];
+    var offset = 0;
+
+    Object.keys(files).forEach(function (name) {
+      var data = typeof files[name] === "string" ? encoder.encode(files[name]) : files[name];
+      var nameBytes = encoder.encode(name);
+      var crc = crc32(data);
+      var local = new Uint8Array(30 + nameBytes.length + data.length);
+      var view = new DataView(local.buffer);
+      view.setUint32(0, 0x04034b50, true);
+      view.setUint16(4, 20, true);
+      view.setUint16(8, 0, true);
+      view.setUint16(10, dosTime, true);
+      view.setUint16(12, dosDate, true);
+      view.setUint32(14, crc, true);
+      view.setUint32(18, data.length, true);
+      view.setUint32(22, data.length, true);
+      view.setUint16(26, nameBytes.length, true);
+      local.set(nameBytes, 30);
+      local.set(data, 30 + nameBytes.length);
+      locals.push(local);
+
+      var central = new Uint8Array(46 + nameBytes.length);
+      var cv = new DataView(central.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, dosTime, true);
+      cv.setUint16(14, dosDate, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, data.length, true);
+      cv.setUint32(24, data.length, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint32(42, offset, true);
+      central.set(nameBytes, 46);
+      centrals.push(central);
+      offset += local.length;
+    });
+
+    var centralSize = centrals.reduce(function (sum, part) { return sum + part.length; }, 0);
+    var eocd = new Uint8Array(22);
+    var ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, locals.length, true);
+    ev.setUint16(10, locals.length, true);
+    ev.setUint32(12, centralSize, true);
+    ev.setUint32(16, offset, true);
+
+    var parts = locals.concat(centrals, [eocd]);
+    var total = parts.reduce(function (sum, part) { return sum + part.length; }, 0);
+    var out = new Uint8Array(total);
+    var pos = 0;
+    parts.forEach(function (part) {
+      out.set(part, pos);
+      pos += part.length;
+    });
+    return out;
+  }
+
+  function toXlsx(headers, rows) {
+    var files = {
+      "[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+        "</Types>",
+      "_rels/.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
+        "</Relationships>",
+      "xl/workbook.xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+        '<sheets><sheet name="工作表1" sheetId="1" r:id="rId1"/></sheets></workbook>',
+      "xl/_rels/workbook.xml.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
+        "</Relationships>",
+      "xl/worksheets/sheet1.xml": buildSheetXml(headers, rows)
+    };
+    return createZipStore(files);
   }
 
   function downloadBlob(filename, blob) {
@@ -662,9 +801,12 @@
         copy["電話*"] = padPhone(copy["電話*"]);
         return copy;
       });
-      var csv = toCsv(OUTPUT_HEADERS, rows);
+      var xlsx = toXlsx(OUTPUT_HEADERS, rows);
       var stamp = todayYmd();
-      downloadBlob("好市多轉檔_" + stamp + ".csv", new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      downloadBlob(
+        "好市多轉檔_" + stamp + ".xlsx",
+        new Blob([xlsx], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })
+      );
     });
 
     $("skuSaveBtn").addEventListener("click", function () {
