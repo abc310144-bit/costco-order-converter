@@ -436,9 +436,10 @@
       var sku = mapped ? mapped.sku : "";
       if (!sku) missing += 1;
       var qtyNum = Number(qty);
-      var unitTaxed = mapped ? Number(mapped.priceTaxed) : NaN;
-      var lineAmt = mapped && mapped.priceTaxed !== "" && Number.isFinite(qtyNum) && Number.isFinite(unitTaxed)
-        ? String(Math.round(qtyNum * unitTaxed))
+      var unitTaxed = mapped && mapped.priceTaxed !== "" ? Number(mapped.priceTaxed) : NaN;
+      var unitAmt = Number.isFinite(unitTaxed) ? String(unitTaxed) : "";
+      var orderAmt = unitAmt !== "" && Number.isFinite(qtyNum)
+        ? String(Math.round(unitTaxed * qtyNum))
         : "";
 
       results.push({
@@ -449,14 +450,14 @@
         "地址*": road + streetNo,
         "電話*": padPhone(getCell(row, indexes.phone)),
         "運送方式*": "黑貓",
-        "訂單總金額": "",
+        "訂單總金額": orderAmt,
         "平台訂單編號*": memberOrder,
         "預計出貨日": shipDate,
         "預計到貨日": "",
         "備註": getCell(row, indexes.line3),
         "SKU(品號)*": sku,
         "數量*": qty,
-        "單品總金額": lineAmt,
+        "單品總金額": unitAmt,
         "倉別*": "JY2",
         "商品效期": "",
         "批號": "",
@@ -464,22 +465,6 @@
         _missingSku: !sku
       });
     }
-
-    var groups = {};
-    results.forEach(function (item) {
-      var orderId = item["平台訂單編號*"];
-      if (!groups[orderId]) groups[orderId] = { rows: [], complete: true, sum: 0 };
-      groups[orderId].rows.push(item);
-      if (item["單品總金額"] === "") groups[orderId].complete = false;
-      else groups[orderId].sum += Number(item["單品總金額"]);
-    });
-    Object.keys(groups).forEach(function (orderId) {
-      var group = groups[orderId];
-      if (!group.complete) return;
-      group.rows.forEach(function (item) {
-        item["訂單總金額"] = String(group.sum);
-      });
-    });
 
     return { rows: results, missing: missing };
   }
