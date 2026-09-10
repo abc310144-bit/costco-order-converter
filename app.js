@@ -1,7 +1,8 @@
 (function () {
   "use strict";
 
-  var STORAGE_KEY = "costco-sku-map-v1";
+  var STORAGE_KEY = "costco-sku-map-v2";
+  var STORAGE_KEY_LEGACY = "costco-sku-map-v1";
   var OUTPUT_HEADERS = [
     "出庫倉庫*",
     "通路平台*",
@@ -25,17 +26,17 @@
   ];
 
   var DEFAULT_SKU_MAP = [
-    { channelId: "151752", sku: "4713025604998", name: "Tryall 分離大豆蛋白(2.5kg/袋)(Costco)", note: "" },
-    { channelId: "155647", sku: "4713025605544", name: "Tryall無添加水解乳清蛋白(2.5kg/袋)", note: "" },
-    { channelId: "155648", sku: "4713025605551", name: "Tryall無添加分離乳清蛋白(2kg/袋)", note: "停售，無在途" },
-    { channelId: "155646", sku: "4713025605537", name: "Tryall濃縮乳清蛋白-靜岡抹茶風味 (2.5kg/袋)", note: "停售，無在途" },
-    { channelId: "155638", sku: "4713025605124", name: "Tryall分離豌豆植物蛋白-烏龍奶茶風味 (2.5kg/袋)", note: "" },
-    { channelId: "155639", sku: "4713025605476", name: "Tryall高鈣高纖大豆植物蛋白-燕麥奶風味 (2.5kg/袋)", note: "" },
-    { channelId: "155643", sku: "4713025605506", name: "Tryall機能豌豆植物蛋白-深可可奶風味 (2.5kg/袋)", note: "" },
-    { channelId: "155645", sku: "4713025605520", name: "Tryall濃縮乳清蛋白-  鐵觀音奶茶風味 (2.5kg/袋)", note: "" },
-    { channelId: "155640", sku: "4713025605483", name: "Tryall高鈣高纖大豆植物蛋白-蕎麥奶風味 (2.5kg/袋)", note: "售完下架" },
-    { channelId: "155642", sku: "4713025605490", name: "Tryall機能豌豆植物蛋白-芝麻奶風味 (2.5kg/袋)", note: "" },
-    { channelId: "155644", sku: "4713025605513", name: "Tryall機能豌豆植物蛋白-焙茶奶風味 (2.5kg/袋)", note: "售完下架" }
+    { channelId: "151752", sku: "4713025604998", name: "Tryall 分離大豆蛋白(2.5kg/袋)(Costco)", note: "", priceUntaxed: "1050", priceTaxed: "1103" },
+    { channelId: "155638", sku: "4713025605124", name: "Tryall分離豌豆植物蛋白-烏龍奶茶風味 (2.5kg/袋)", note: "", priceUntaxed: "1050", priceTaxed: "1103" },
+    { channelId: "155639", sku: "4713025605476", name: "Tryall高鈣高纖大豆植物蛋白-燕麥奶風味 (2.5kg/袋)", note: "", priceUntaxed: "1050", priceTaxed: "1103" },
+    { channelId: "155640", sku: "4713025605483", name: "Tryall高鈣高纖大豆植物蛋白-蕎麥奶風味 (2.5kg/袋)", note: "售完下架", priceUntaxed: "1050", priceTaxed: "1103" },
+    { channelId: "155642", sku: "4713025605490", name: "Tryall機能豌豆植物蛋白-芝麻奶風味 (2.5kg/袋)", note: "", priceUntaxed: "1150", priceTaxed: "1208" },
+    { channelId: "155643", sku: "4713025605506", name: "Tryall機能豌豆植物蛋白-深可可奶風味 (2.5kg/袋)", note: "", priceUntaxed: "1150", priceTaxed: "1208" },
+    { channelId: "155644", sku: "4713025605513", name: "Tryall機能豌豆植物蛋白-焙茶奶風味 (2.5kg/袋)", note: "售完下架", priceUntaxed: "1150", priceTaxed: "1208" },
+    { channelId: "155645", sku: "4713025605520", name: "Tryall濃縮乳清蛋白- 鐵觀音奶茶風味 (2.5kg/袋)", note: "", priceUntaxed: "1453", priceTaxed: "1526" },
+    { channelId: "155646", sku: "4713025605537", name: "Tryall濃縮乳清蛋白-靜岡抹茶風味 (2.5kg/袋)", note: "停售，無在途", priceUntaxed: "1453", priceTaxed: "1526" },
+    { channelId: "155647", sku: "4713025605544", name: "Tryall無添加水解乳清蛋白(2.5kg/袋)", note: "", priceUntaxed: "1998", priceTaxed: "2098" },
+    { channelId: "155648", sku: "4713025605551", name: "Tryall無添加分離乳清蛋白(2kg/袋)", note: "停售，無在途", priceUntaxed: "1804", priceTaxed: "1894" }
   ];
 
   var SOURCE_ALIASES = {
@@ -61,26 +62,50 @@
     return document.getElementById(id);
   }
 
+  function priceText(value) {
+    if (value == null || value === "") return "";
+    var n = Number(cellText(value));
+    if (!Number.isFinite(n)) return "";
+    return String(n);
+  }
+
   function cloneSkuMap(list) {
     return list.map(function (item) {
       return {
         channelId: String(item.channelId || "").trim(),
         sku: String(item.sku || "").trim(),
         name: String(item.name || "").trim(),
-        note: String(item.note || "").trim()
+        note: String(item.note || "").trim(),
+        priceUntaxed: priceText(item.priceUntaxed),
+        priceTaxed: priceText(item.priceTaxed)
       };
     }).filter(function (item) {
       return item.channelId;
     });
   }
 
+  function mergeDefaultPrices(list) {
+    var defaults = {};
+    DEFAULT_SKU_MAP.forEach(function (item) {
+      defaults[item.channelId] = item;
+    });
+    list.forEach(function (item) {
+      var fallback = defaults[item.channelId];
+      if (!fallback) return;
+      if (!item.priceUntaxed) item.priceUntaxed = fallback.priceUntaxed;
+      if (!item.priceTaxed) item.priceTaxed = fallback.priceTaxed;
+    });
+    return list;
+  }
+
   function loadSkuMap() {
     try {
-      var raw = localStorage.getItem(STORAGE_KEY);
+      var raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(STORAGE_KEY_LEGACY);
       if (raw) {
         var parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length) {
-          state.skuMap = cloneSkuMap(parsed);
+          state.skuMap = mergeDefaultPrices(cloneSkuMap(parsed));
+          saveSkuMap();
           return;
         }
       }
@@ -95,7 +120,7 @@
   function skuLookup() {
     var map = {};
     state.skuMap.forEach(function (item) {
-      map[item.channelId] = item.sku;
+      map[item.channelId] = item;
     });
     return map;
   }
@@ -407,8 +432,14 @@
       var qty = getCell(row, indexes.qty);
       if (!memberOrder && !costcoSku && !road && !streetNo && !qty) continue;
 
-      var sku = lookup[costcoSku] || "";
+      var mapped = lookup[costcoSku];
+      var sku = mapped ? mapped.sku : "";
       if (!sku) missing += 1;
+      var qtyNum = Number(qty);
+      var unitTaxed = mapped ? Number(mapped.priceTaxed) : NaN;
+      var lineAmt = mapped && mapped.priceTaxed !== "" && Number.isFinite(qtyNum) && Number.isFinite(unitTaxed)
+        ? String(Math.round(qtyNum * unitTaxed))
+        : "";
 
       results.push({
         "出庫倉庫*": "藍田",
@@ -425,7 +456,7 @@
         "備註": getCell(row, indexes.line3),
         "SKU(品號)*": sku,
         "數量*": qty,
-        "單品總金額": "",
+        "單品總金額": lineAmt,
         "倉別*": "JY2",
         "商品效期": "",
         "批號": "",
@@ -433,6 +464,22 @@
         _missingSku: !sku
       });
     }
+
+    var groups = {};
+    results.forEach(function (item) {
+      var orderId = item["平台訂單編號*"];
+      if (!groups[orderId]) groups[orderId] = { rows: [], complete: true, sum: 0 };
+      groups[orderId].rows.push(item);
+      if (item["單品總金額"] === "") groups[orderId].complete = false;
+      else groups[orderId].sum += Number(item["單品總金額"]);
+    });
+    Object.keys(groups).forEach(function (orderId) {
+      var group = groups[orderId];
+      if (!group.complete) return;
+      group.rows.forEach(function (item) {
+        item["訂單總金額"] = String(group.sum);
+      });
+    });
 
     return { rows: results, missing: missing };
   }
@@ -492,6 +539,8 @@
         "<td>" + escapeHtml(item.sku) + "</td>" +
         "<td>" + escapeHtml(item.name) + "</td>" +
         "<td>" + escapeHtml(item.note) + "</td>" +
+        "<td>" + escapeHtml(item.priceUntaxed) + "</td>" +
+        "<td>" + escapeHtml(item.priceTaxed) + "</td>" +
         "<td></td>";
       var actions = tr.lastChild;
       var editBtn = document.createElement("button");
@@ -502,6 +551,8 @@
         $("skuCode").value = item.sku;
         $("skuName").value = item.name;
         $("skuNote").value = item.note;
+        $("skuPriceUntaxed").value = item.priceUntaxed;
+        $("skuPriceTaxed").value = item.priceTaxed;
       });
       var delBtn = document.createElement("button");
       delBtn.type = "button";
@@ -636,7 +687,9 @@
         channelId: $("skuChannelId").value.trim(),
         sku: $("skuCode").value.trim(),
         name: $("skuName").value.trim(),
-        note: $("skuNote").value.trim()
+        note: $("skuNote").value.trim(),
+        priceUntaxed: priceText($("skuPriceUntaxed").value.trim()),
+        priceTaxed: priceText($("skuPriceTaxed").value.trim())
       };
       if (!item.channelId || !item.sku) {
         setSkuMsg("通路ID 與 SKU 必填。", true);

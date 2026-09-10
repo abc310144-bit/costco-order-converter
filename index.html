@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>好市多訂單轉檔</title>
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
   <div class="wrap">
@@ -52,6 +52,8 @@
           <input id="skuCode" type="text" placeholder="SKU（品號）">
           <input id="skuName" type="text" placeholder="商品名稱">
           <input id="skuNote" type="text" placeholder="備註（選填）">
+          <input id="skuPriceUntaxed" type="text" inputmode="decimal" placeholder="未稅單價">
+          <input id="skuPriceTaxed" type="text" inputmode="decimal" placeholder="含稅單價">
         </div>
         <div class="row">
           <button id="skuSaveBtn" class="primary" type="button">新增 / 更新</button>
@@ -74,6 +76,8 @@
                 <th>SKU</th>
                 <th>商品名稱</th>
                 <th>備註</th>
+                <th>未稅單價</th>
+                <th>含稅單價</th>
                 <th>操作</th>
               </tr>
             </thead>
@@ -83,6 +87,6 @@
       </div>
     </section>
   </div>
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
