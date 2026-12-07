@@ -19,6 +19,14 @@
       </nav>
     </header>
 
+    <section class="card hidden" id="sheetCard" aria-label="共用 SKU 對照">
+      <div class="row">
+        <button id="sheetConnectBtn" type="button">連線 Google 試算表</button>
+        <button id="sheetRefreshBtn" type="button">重新讀取 SKU 對照</button>
+      </div>
+      <p class="msg" id="sheetMsg" role="status">請先連線 Google 試算表，以載入共用 SKU 對照。</p>
+    </section>
+
     <section id="panel-convert">
       <div class="card">
         <label class="drop" id="dropzone">
@@ -46,7 +54,7 @@
 
     <section id="panel-sku" class="hidden">
       <div class="card">
-        <p class="hint">預設已載入現有 SKU 對照。之後新增或修改會存在這台電腦的瀏覽器中，也可匯出備份。</p>
+        <p class="hint" id="localSkuHint">預設已載入現有 SKU 對照。之後新增或修改會存在這台電腦的瀏覽器中，也可匯出備份。</p>
         <div class="form-grid" id="skuForm">
           <input id="skuChannelId" type="text" placeholder="通路ID（好市多產品編號）">
           <input id="skuCode" type="text" placeholder="SKU（品號）">
@@ -57,6 +65,7 @@
         </div>
         <div class="row">
           <button id="skuSaveBtn" class="primary" type="button">新增 / 更新</button>
+          <button id="skuClearBtn" class="hidden" type="button">清空編輯欄位</button>
           <input id="skuSearch" type="search" placeholder="搜尋通路ID、SKU、名稱">
           <button id="skuExportBtn" type="button">匯出對照 JSON</button>
           <label class="btn">
@@ -65,7 +74,7 @@
           </label>
           <button id="skuResetBtn" class="danger" type="button">還原預設對照</button>
         </div>
-        <p class="msg" id="skuMsg"></p>
+        <p class="msg" id="skuMsg" role="status"></p>
       </div>
       <div class="card">
         <div class="table-wrap">
@@ -87,6 +96,7 @@
       </div>
     </section>
   </div>
-  <script src="app.js?v=6"></script>
+  <script src="google-sheets.js?v=1"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>
