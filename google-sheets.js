@@ -1,7 +1,7 @@
 /* Set these two public identifiers before enabling shared SKU storage. */
 window.COSTCO_SKU_SHEET = {
   clientId: "",
-  spreadsheetId: ""
+  spreadsheetId: "1x-JpDXswYAZ2STQhTkVnNBn3bNGqpsmz0qYxRd4gfIw"
 };
 
 (function () {
