@@ -58,6 +58,10 @@
     resultRows: []
   };
 
+  var sharedSheet = window.costcoSkuSheet;
+  var sharedBusy = false;
+  var editingSku;
+
   function $(id) {
     return document.getElementById(id);
   }
@@ -118,7 +122,7 @@
   }
 
   function skuLookup() {
-    var map = {};
+    var map = Object.create(null);
     state.skuMap.forEach(function (item) {
       map[item.channelId] = item;
     });
@@ -650,6 +654,56 @@
     $("downloadBtn").disabled = false;
   }
 
+  function setSheetMsg(message, isError) {
+    var el = $("sheetMsg");
+    el.textContent = message;
+    el.className = "msg" + (isError ? " error" : "");
+  }
+
+  function clearSkuForm() {
+    editingSku = undefined;
+    $("skuChannelId").readOnly = false;
+    $("skuForm").querySelectorAll("input").forEach(function (input) { input.value = ""; });
+    $("skuClearBtn").classList.add("hidden");
+  }
+
+  async function refreshSharedSku() {
+    var rows = await sharedSheet.read();
+    state.skuMap = rows.map(function (row) { return row.item; });
+    renderSkuTable();
+  }
+
+  async function withSharedSku(action, showError) {
+    if (sharedBusy) return;
+    sharedBusy = true;
+    $("sheetConnectBtn").disabled = true;
+    $("sheetRefreshBtn").disabled = true;
+    $("skuSaveBtn").disabled = true;
+    try {
+      await action();
+    } catch (err) {
+      showError(err.message || "Google 試算表操作失敗。", true);
+    } finally {
+      sharedBusy = false;
+      $("sheetConnectBtn").disabled = false;
+      $("sheetRefreshBtn").disabled = false;
+      $("skuSaveBtn").disabled = false;
+    }
+  }
+
+  async function saveSharedSku(expected, item) {
+    if (!sharedSheet.connected()) {
+      setSheetMsg("請先按「連線 Google 試算表」。", true);
+      return;
+    }
+    var rows = await sharedSheet.write(item ? item.channelId : expected.channelId, expected, item);
+    state.skuMap = rows.map(function (row) { return row.item; });
+    clearSkuForm();
+    renderSkuTable();
+    setSkuMsg(item ? "已儲存並同步到 Google 試算表。" : "已從 Google 試算表刪除。");
+    setSheetMsg("已同步 SKU 對照。");
+  }
+
   function renderSkuTable() {
     var q = ($("skuSearch").value || "").trim().toLowerCase();
     var body = $("skuBody");
@@ -671,6 +725,12 @@
       editBtn.type = "button";
       editBtn.textContent = "帶入修改";
       editBtn.addEventListener("click", function () {
+        if (sharedSheet) {
+          if (sharedBusy) return;
+          editingSku = item;
+          $("skuChannelId").readOnly = true;
+          $("skuClearBtn").classList.remove("hidden");
+        }
         $("skuChannelId").value = item.channelId;
         $("skuCode").value = item.sku;
         $("skuName").value = item.name;
@@ -683,7 +743,11 @@
       delBtn.className = "danger";
       delBtn.textContent = "刪除";
       delBtn.addEventListener("click", function () {
-        if (!confirm("確定刪除通路ID " + item.channelId + "？")) return;
+        if (sharedBusy || !confirm("確定刪除通路ID " + item.channelId + "？")) return;
+        if (sharedSheet) {
+          withSharedSku(function () { return saveSharedSku(item, null); }, setSkuMsg);
+          return;
+        }
         state.skuMap.splice(index, 1);
         saveSkuMap();
         renderSkuTable();
@@ -759,7 +823,41 @@
     reader.readAsArrayBuffer(file);
   }
 
+  function convertWithSkuMap() {
+    var converted = convertRows(state.sourceRows, skuLookup());
+    state.resultRows = converted.rows;
+    renderPreview();
+    if (!converted.rows.length) {
+      setFileMsg("沒有可轉的資料列。", true);
+    } else {
+      setFileMsg("轉檔完成：" + converted.rows.length + " 列。");
+    }
+  }
+
   function bind() {
+    if (sharedSheet) {
+      $("sheetCard").classList.remove("hidden");
+      $("localSkuHint").textContent = "變更會儲存到共用 Google 試算表。請用有編輯權限的 Google 帳號連線。";
+      $("skuImportInput").parentElement.classList.add("hidden");
+      $("skuResetBtn").classList.add("hidden");
+      $("sheetConnectBtn").addEventListener("click", function () {
+        withSharedSku(async function () {
+          setSheetMsg("正在連線 Google 試算表…");
+          await sharedSheet.connect();
+          await refreshSharedSku();
+          setSheetMsg("已讀取共用 SKU 對照，共 " + state.skuMap.length + " 筆。");
+        }, setSheetMsg);
+      });
+      $("sheetRefreshBtn").addEventListener("click", function () {
+        withSharedSku(async function () {
+          await refreshSharedSku();
+          clearSkuForm();
+          setSkuMsg("");
+          setSheetMsg("已重新讀取共用 SKU 對照，共 " + state.skuMap.length + " 筆。");
+        }, setSheetMsg);
+      });
+      $("skuClearBtn").addEventListener("click", clearSkuForm);
+    }
     document.querySelectorAll(".tab").forEach(function (btn) {
       btn.addEventListener("click", function () {
         switchTab(btn.getAttribute("data-tab"));
@@ -785,14 +883,21 @@
     });
 
     $("convertBtn").addEventListener("click", function () {
-      var converted = convertRows(state.sourceRows, skuLookup());
-      state.resultRows = converted.rows;
-      renderPreview();
-      if (!converted.rows.length) {
-        setFileMsg("沒有可轉的資料列。", true);
-      } else {
-        setFileMsg("轉檔完成：" + converted.rows.length + " 列。");
+      if (!sharedSheet) {
+        convertWithSkuMap();
+        return;
       }
+      if (sharedBusy) {
+        setFileMsg("正在處理共用 SKU 對照，請稍後再轉檔。", true);
+        return;
+      }
+      state.resultRows = [];
+      renderPreview();
+      withSharedSku(async function () {
+        await refreshSharedSku();
+        setSheetMsg("已讀取共用 SKU 對照，共 " + state.skuMap.length + " 筆。");
+        convertWithSkuMap();
+      }, setFileMsg);
     });
 
     $("downloadBtn").addEventListener("click", function () {
@@ -820,6 +925,13 @@
       };
       if (!item.channelId || !item.sku) {
         setSkuMsg("通路ID 與 SKU 必填。", true);
+        return;
+      }
+      if (sharedSheet) {
+        var expected = editingSku || state.skuMap.find(function (row) {
+          return row.channelId === item.channelId;
+        });
+        withSharedSku(function () { return saveSharedSku(expected, item); }, setSkuMsg);
         return;
       }
       var idx = state.skuMap.findIndex(function (row) { return row.channelId === item.channelId; });
@@ -868,7 +980,7 @@
     });
   }
 
-  loadSkuMap();
+  if (!sharedSheet) loadSkuMap();
   bind();
   renderSkuTable();
 })();
