@@ -575,7 +575,9 @@
       var qty = getCell(row, indexes.qty);
       if (!memberOrder && !costcoSku && !road && !streetNo && !qty) continue;
 
-      var mapped = lookup[costcoSku];
+      var rawCostcoSku = row[indexes.costcoSku];
+      var channelId = rawCostcoSku == null ? "" : String(rawCostcoSku).trim();
+      var mapped = lookup[channelId] || lookup[costcoSku];
       var sku = mapped ? mapped.sku : "";
       if (!sku) missing += 1;
       var qtyNum = Number(qty);
